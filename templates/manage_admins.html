@@ -6,7 +6,7 @@
     <title>Manage Admins - AI Attendance System</title>
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261129b">
     <style>
         /* Phones: show each admin as a small card instead of a wide table,
            so nothing runs off the screen and the page never scrolls sideways. */
@@ -22,6 +22,7 @@
             .admin-table td.text-end:empty, .admin-table td.admin-action:not(:has(form)) { display: none; }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}?v=20261129b">
 </head>
 <body>
     <nav class="navbar navbar-expand-lg navbar-dark bg-primary">

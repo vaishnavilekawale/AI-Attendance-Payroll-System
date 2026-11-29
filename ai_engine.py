@@ -394,6 +394,7 @@ class AttendancePresenceTracker:
         self._lock = threading.Lock()
         self._last_seen = {}   # employee_id -> monotonic timestamp
         self._present = set()  # employee_ids currently considered "in frame"
+        self._empty_streak = 0  # consecutive scans with NO face at all
 
     def register_detection(self, employee_id):
         """
@@ -419,6 +420,28 @@ class AttendancePresenceTracker:
             self._present.add(employee_id)
 
             return is_new_presence
+
+    # Consecutive scans with zero faces needed to decide the camera is
+    # truly empty (one blank frame may just be a blink / motion blur).
+    EMPTY_FRAMES_TO_LEAVE = 2
+
+    def register_frame(self, face_count):
+        """
+        Call once per processed frame with the number of faces detected.
+        When the frame has been completely empty for
+        EMPTY_FRAMES_TO_LEAVE scans in a row, everyone has fully left the
+        camera, so presence is cleared at once: whoever steps in next is a
+        NEW presence and is marked immediately (no waiting for the long
+        timeout). While any face is still visible, nothing is cleared.
+        """
+        with self._lock:
+            if face_count > 0:
+                self._empty_streak = 0
+                return
+            self._empty_streak += 1
+            if self._empty_streak >= self.EMPTY_FRAMES_TO_LEAVE:
+                self._last_seen.clear()
+                self._present.clear()
 
     def sweep(self):
         """Drop employees who have not been seen for a while so state

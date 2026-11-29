@@ -6,7 +6,7 @@
     <title>Attendance - AI Attendance System</title>
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261129b">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <script>
         // Automatically attach the CSRF token (from the meta tag above) as an
@@ -33,6 +33,7 @@
             };
         })();
     </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}?v=20261129b">
 </head>
 <body>
 {% from '_holiday_macros.html' import off_day_banner, holiday_list %}
@@ -290,7 +291,7 @@
         let videoStream = null;
         let scanTimer = null;
         let scanInProgress = false;   // prevents overlapping requests if a scan is slow
-        const SCAN_INTERVAL_MS = 1800; // how often we send a frame for recognition
+        const SCAN_INTERVAL_MS = 1200; // how often we send a frame for recognition
 
         // How many CONSECUTIVE scans must come back "unknown" before we
         // surface the hard "Face Not Recognized" error. A face is being
@@ -359,7 +360,7 @@
             scanInProgress = true;
 
             try {
-                { const vw = video.videoWidth || 640, vh = video.videoHeight || 480, sc = Math.min(1, 800 / Math.max(vw, vh)); canvas.width = Math.round(vw * sc); canvas.height = Math.round(vh * sc); canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); }
+                { const vw = video.videoWidth || 640, vh = video.videoHeight || 480, sc = Math.min(1, 640 / Math.max(vw, vh)); canvas.width = Math.round(vw * sc); canvas.height = Math.round(vh * sc); canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); }
                 const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg'));
 
                 const formData = new FormData();

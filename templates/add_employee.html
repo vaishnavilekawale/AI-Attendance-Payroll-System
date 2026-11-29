@@ -6,7 +6,8 @@
     <title>Employees - AI Attendance System</title>
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261129b">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}?v=20261129b">
 </head>
 <body>
     <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
@@ -125,8 +126,8 @@
                                 <tbody>
                                     {% for emp in (employees.items if employees.items is defined else employees) %}
                                     <tr>
-                                        <td>{{ emp.employee_id }}</td>
-                                        <td>
+                                        <td data-label="Employee ID">{{ emp.employee_id }}</td>
+                                        <td data-label="Name">
                                             <div class="d-flex align-items-center">
                                                 {% if emp.profile_photo %}
                                                     <img src="/uploads/{{ emp.profile_photo.split('/')[-1] }}" class="rounded-circle me-2" width="45" height="45" style="object-fit: cover;" onerror="this.src='https://ui-avatars.com/api/?name={{ emp.name }}&background=6c757d&color=fff&size=45';">
@@ -136,17 +137,17 @@
                                                 {{ emp.name }}
                                             </div>
                                         </td>
-                                        <td>{{ emp.department }}</td>
-                                        <td>{{ emp.designation }}</td>
-                                        <td>{{ emp.email }}</td>
-                                        <td>
+                                        <td data-label="Department">{{ emp.department }}</td>
+                                        <td data-label="Designation">{{ emp.designation }}</td>
+                                        <td data-label="Email">{{ emp.email }}</td>
+                                        <td data-label="Face Images">
                                             {% set current_count = employee_image_counts.get(emp.id, 0) if employee_image_counts else 0 %}
                                             {% set required_count = min_face_images if min_face_images else 20 %}
                                             <span class="badge bg-{{ 'success' if current_count >= required_count else 'warning' }}">
                                                 {{ current_count }}/{{ required_count }}
                                             </span>
                                         </td>
-                                        <td>
+                                        <td data-label="Actions">
                                             <div class="btn-group">
                                                 <a href="{{ url_for('employees.view_employee', id=emp.id) }}" class="btn btn-sm btn-info">
                                                     <i class="bi bi-eye"></i>

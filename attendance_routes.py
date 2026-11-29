@@ -112,6 +112,22 @@ class EmployeeAttendancePresenceTracker:
         self._lock = threading.Lock()
         self._last_seen = {}   # employee_id (str) -> monotonic timestamp of last successful face match
         self._logged = set()   # employee_id (str) currently locked (already marked for this presence)
+        self._empty_streak = 0
+
+    EMPTY_FRAMES_TO_LEAVE = 2
+
+    def note_frame(self, face_found):
+        """Call per frame. After 2 consecutive frames with NO face the
+        employee has fully left the camera, so the lock is released and
+        their next appearance can be marked immediately."""
+        with self._lock:
+            if face_found:
+                self._empty_streak = 0
+                return
+            self._empty_streak += 1
+            if self._empty_streak >= self.EMPTY_FRAMES_TO_LEAVE:
+                self._last_seen.clear()
+                self._logged.clear()
 
     def note_face_seen(self, employee_id):
         """
@@ -1039,6 +1055,9 @@ def employee_attendance_api():
         # Clean up temp file
         os.unlink(temp_image)
         
+        # No face at all in this frame -> counts toward "fully left camera"
+        employee_attendance_presence_tracker.note_frame(bool(results))
+
         # recognize_face returns a list, extract the first/best match
         if not results or len(results) == 0:
             return jsonify({'success': False, 'message': 'Face recognition failed. No matches found.'})
@@ -1295,6 +1314,10 @@ def auto_scan_attendance_api():
     except Exception as e:
         logger.exception(f"auto_scan_attendance_api recognition error: {e}")
         return jsonify({'success': False, 'message': f'Recognition error: {e}', 'faces': []})
+
+    # Completely empty camera for 2 scans in a row => everyone has left;
+    # the next person to appear is a fresh presence and gets marked.
+    presence_tracker.register_frame(len(detections))
 
     am, _, _, _ = get_services()
     from services.approval_service import approval_service
