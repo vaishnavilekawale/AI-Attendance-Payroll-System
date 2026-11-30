@@ -99,7 +99,7 @@ It ships as a **Windows installer / `.exe`** built with PyInstaller and Inno Set
 - **Bank Payment Advice (salary transfer)** — optional, enabled in **Payroll → Payroll Settings**. A PDF listing every employee's name, bank, account number, IFSC, mobile, e-mail and **net salary** (with the grand total and the amount in words) is e-mailed to your bank's payroll desk, and employees' payslip e-mails can carry a *"salary will be credited in 1 to 2 working days"* note (text configurable). It can be sent automatically after auto payroll or manually from **Payroll → Send to Bank**; **Bank Advice PDF** downloads a preview without sending. Employees without an account number and IFSC are left out and listed so you can fix their profile. The `bank_advice` table makes sure the bank is never e-mailed twice for the same month unless you send again on purpose
 - **Payroll Settings page** — generation day/time, auto-generate and auto-email switches, payslip storage folder, monthly Professional Tax amounts, Bank Payment Advice details and company details / logo that appear on the payslip
 - **AES-256 password-protected PDF payslips** (ReportLab + pikepdf) with automated email delivery (SMTP can be entered in **Settings → Email Configuration**, with a *Test Email Connection* button, or set in `.env`). Admins or employees can set a **custom payslip password**; otherwise a default formula derived from the employee's own details is used
-- Admin dashboard analytics, department-wise stats, and PDF export for admin and employee reports
+- Admin dashboard analytics, department-wise stats, and PDF export for admin and employee reports. The **Department-wise Attendance** chart is fully **responsive**: vertical bars on desktop, horizontal bars on phones (or when there are more than 6 departments) with a fixed readable height, whole-number axis, rounded bars, a tooltip showing the department's employee count, an empty state, and automatic redraw when the phone is rotated
 - A single shared aggregation service, so numbers never disagree between screens
 
 ### 🔐 Security
@@ -1188,6 +1188,10 @@ A hidden import or data file wasn't bundled. Ensure `pyinstaller-hooks-contrib` 
 Keep all six images in `installer\` (see [Application icon & installer images](#-application-icon--installer-images)). Don't delete them.
 
 ### Other questions
+
+**❓ The Department-wise Attendance chart looks tiny or squashed on my phone.**
+
+Make sure you are running the latest `templates/dashboard.html` and hard-refresh the page (on a phone: close the tab and reopen it, or clear the site data) so the browser does not use a cached copy. On screens narrower than 768 px the chart switches to horizontal bars with a fixed height, so every department stays readable.
 
 **❓ Can I use MySQL instead of SQLite?**
 

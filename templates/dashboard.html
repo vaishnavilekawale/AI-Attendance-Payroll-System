@@ -9,6 +9,15 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261129b">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}?v=20261130c">
     <script src="{{ url_for('static', filename='js/theme-toggle.js') }}?v=3"></script>
+    <style>
+        /* Both chart cards: same height on every screen */
+        .chart-body { position: relative; height: 400px; }
+        .dept-scroll { height: 100%; overflow-x: auto; overflow-y: hidden; }
+        .dept-chart-wrap { position: relative; height: 100%; width: 100%; }
+        .dept-chart-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; opacity: .6; }
+        .dept-chart-empty i { font-size: 2.2rem; }
+        @media (max-width: 575.98px) { .chart-body { height: 360px; } }
+    </style>
 </head>
 <body>
 {% from '_holiday_macros.html' import off_day_banner, holiday_list %}
@@ -197,22 +206,30 @@
 
         <!-- Charts Row -->
         <div class="row mb-4">
-            <div class="col-md-6">
-                <div class="card">
+            <div class="col-md-6 mb-4 mb-md-0">
+                <div class="card h-100">
                     <div class="card-header">
                         <h5 class="card-title mb-0">Department-wise Attendance</h5>
                     </div>
-                    <div class="card-body">
-                        <canvas id="departmentChart"></canvas>
+                    <div class="card-body chart-body">
+                        <div class="dept-scroll" id="departmentScroll">
+                            <div id="departmentChartWrap" class="dept-chart-wrap">
+                                <canvas id="departmentChart" aria-label="Department-wise attendance chart" role="img"></canvas>
+                            </div>
+                            <div id="departmentChartEmpty" class="dept-chart-empty d-none">
+                                <i class="bi bi-bar-chart-line"></i>
+                                <span>No department data to show yet</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
             <div class="col-md-6">
-                <div class="card">
+                <div class="card h-100">
                     <div class="card-header">
                         <h5 class="card-title mb-0">Today's Attendance Overview</h5>
                     </div>
-                    <div class="card-body" style="position: relative; height: 380px; width: 100%;">
+                    <div class="card-body chart-body">
                         <canvas id="attendanceChart"></canvas>
                     </div>
                 </div>
@@ -297,45 +314,112 @@
         const halfDayCount = {{ half_day }};
         const lateCount = {{ late }};
 
-        // Department Chart
-        const deptCtx = document.getElementById('departmentChart').getContext('2d');
-        const deptLabels = Object.keys(deptStats);
-        const deptPresentData = deptLabels.map(dept => deptStats[dept].present);
-        const deptAbsentData = deptLabels.map(dept => deptStats[dept].absent);
-        const deptHalfDayData = deptLabels.map(dept => deptStats[dept].half_day || 0);
-        const deptLateData = deptLabels.map(dept => deptStats[dept].late || 0);
-
-        new Chart(deptCtx, {
-            type: 'bar',
-            data: {
-                labels: deptLabels,
-                datasets: [{
-                    label: 'Present',
-                    data: deptPresentData,
-                    backgroundColor: 'rgba(54, 162, 235, 0.8)',
-                }, {
-                    label: 'Absent',
-                    data: deptAbsentData,
-                    backgroundColor: 'rgba(255, 99, 132, 0.8)',
-                }, {
-                    label: 'Half Day',
-                    data: deptHalfDayData,
-                    backgroundColor: 'rgba(255, 206, 86, 0.8)',
-                }, {
-                    label: 'Late',
-                    data: deptLateData,
-                    backgroundColor: 'rgba(153, 102, 255, 0.8)',
-                }]
-            },
-            options: {
-                responsive: true,
-                scales: {
-                    y: { beginAtZero: true }
-                }
-            }
+        // Shared look
+        const chartText = getComputedStyle(document.body).color || '#444';
+        const chartGrid = 'rgba(128, 128, 128, 0.18)';
+        const isPhoneNow = () => window.innerWidth < 576;
+        const COLORS = {
+            present: '54, 162, 235',
+            absent: '255, 99, 132',
+            half_day: '255, 206, 86',
+            late: '153, 102, 255'
+        };
+        const legendStyle = () => ({
+            color: chartText,
+            usePointStyle: true,
+            pointStyle: 'rectRounded',
+            boxWidth: 10,
+            boxHeight: 10,
+            padding: isPhoneNow() ? 12 : 18,
+            font: { size: isPhoneNow() ? 12 : 13 }
         });
 
-        // Attendance Chart
+        // Department Chart - always vertical bars; scrolls sideways only if there are many departments
+        (function () {
+            const canvas = document.getElementById('departmentChart');
+            const wrap = document.getElementById('departmentChartWrap');
+            const scroll = document.getElementById('departmentScroll');
+            const emptyBox = document.getElementById('departmentChartEmpty');
+            const deptLabels = Object.keys(deptStats);
+
+            if (!deptLabels.length) {
+                wrap.classList.add('d-none');
+                emptyBox.classList.remove('d-none');
+                return;
+            }
+
+            const series = [
+                { label: 'Present',  key: 'present' },
+                { label: 'Absent',   key: 'absent' },
+                { label: 'Half Day', key: 'half_day' },
+                { label: 'Late',     key: 'late' }
+            ];
+            const datasets = series.map(s => ({
+                label: s.label,
+                data: deptLabels.map(d => (deptStats[d] && deptStats[d][s.key]) || 0),
+                backgroundColor: 'rgba(' + COLORS[s.key] + ', 0.9)',
+                borderRadius: 6,
+                borderSkipped: false,
+                maxBarThickness: 30
+            }));
+            const maxValue = Math.max(0, ...datasets.flatMap(d => d.data));
+
+            const chart = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: { labels: deptLabels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    layout: { padding: { top: 4, right: 6, bottom: 2, left: 0 } },
+                    datasets: { bar: { categoryPercentage: 0.8, barPercentage: 0.9 } },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            border: { display: false },
+                            ticks: { color: chartText, font: { size: 12, weight: '600' } }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            suggestedMax: Math.max(maxValue, 3),
+                            grid: { color: chartGrid },
+                            border: { display: false },
+                            ticks: { color: chartText, precision: 0, font: { size: 12 } }
+                        }
+                    },
+                    plugins: {
+                        legend: { position: 'top', align: 'center', labels: legendStyle() },
+                        tooltip: {
+                            padding: 10,
+                            cornerRadius: 8,
+                            usePointStyle: true,
+                            callbacks: {
+                                title: function (items) {
+                                    const d = items[0].label;
+                                    const total = deptStats[d] && deptStats[d].total;
+                                    return total ? d + '  (' + total + ' employees)' : d;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Give each department at least ~120px so bars never get squeezed; scroll sideways if needed
+            function fitWidth() {
+                const need = deptLabels.length * 120;
+                wrap.style.width = need > scroll.clientWidth ? need + 'px' : '100%';
+                chart.resize();
+            }
+            fitWidth();
+            let t = null;
+            window.addEventListener('resize', function () {
+                clearTimeout(t);
+                t = setTimeout(fitWidth, 150);
+            });
+        })();
+
+        // Attendance Chart (doughnut) - same height as the department card, same colours and legend style
         const attCtx = document.getElementById('attendanceChart').getContext('2d');
         new Chart(attCtx, {
             type: 'doughnut',
@@ -344,31 +428,25 @@
                 datasets: [{
                     data: [presentCount, absentCount, halfDayCount, lateCount],
                     backgroundColor: [
-                        'rgba(54, 162, 235, 0.8)',
-                        'rgba(255, 99, 132, 0.8)',
-                        'rgba(255, 206, 86, 0.8)',
-                        'rgba(153, 102, 255, 0.8)'
-                    ]
+                        'rgba(' + COLORS.present + ', 0.9)',
+                        'rgba(' + COLORS.absent + ', 0.9)',
+                        'rgba(' + COLORS.half_day + ', 0.9)',
+                        'rgba(' + COLORS.late + ', 0.9)'
+                    ],
+                    borderWidth: 0,
+                    spacing: 2,
+                    borderRadius: 4,
+                    hoverOffset: 8
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                layout: {
-                    padding: {
-                        top: 10,
-                        bottom: 10
-                    }
-                },
+                cutout: '66%',
+                layout: { padding: { top: 4, bottom: 4 } },
                 plugins: {
-                    legend: {
-                        position: 'top',
-                        align: 'center', 
-                        labels: {
-                            boxWidth: 15,
-                            padding: 15
-                        }
-                    }
+                    legend: { position: 'top', align: 'center', labels: legendStyle() },
+                    tooltip: { padding: 10, cornerRadius: 8, usePointStyle: true }
                 }
             }
         });
