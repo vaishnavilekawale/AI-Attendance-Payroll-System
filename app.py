@@ -94,6 +94,28 @@ _instance_dir = os.path.join(BASE_DIR, 'instance')
 os.makedirs(_instance_dir, exist_ok=True)
 
 app = Flask(__name__, instance_path=_instance_dir)
+
+
+# --- Real visitor IP behind a hosting proxy (Render, Cloudflare, ...) -------
+# Without this every request looks like it comes from the proxy (127.0.0.1),
+# so the login audit log shows the wrong IP and the login lock-out / rate
+# limits treat ALL users as one person. Render sets RENDER=true automatically;
+# set TRUST_PROXY=1 on any other host that sits behind a reverse proxy.
+class _RealClientIP:
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        ip = (environ.get('HTTP_CF_CONNECTING_IP')
+              or environ.get('HTTP_TRUE_CLIENT_IP')
+              or (environ.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip())
+        if ip:
+            environ['REMOTE_ADDR'] = ip
+        return self.wsgi_app(environ, start_response)
+
+
+if os.environ.get('RENDER') or os.environ.get('TRUST_PROXY', '').lower() in ('1', 'true', 'yes'):
+    app.wsgi_app = _RealClientIP(app.wsgi_app)
 # Let browsers cache static files (CSS/JS/fonts) for a day -> faster repeat page loads.
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
 
