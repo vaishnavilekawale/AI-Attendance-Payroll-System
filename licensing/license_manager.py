@@ -541,6 +541,18 @@ class LicenseManager:
         guid = ""
         anchors: List[Tuple[str, str]] = []
 
+        # Cloud hosts (Render, ...) run in throw-away containers: CPU model,
+        # machine-id, DMI uuid and hostname all change on every deploy or
+        # restart, which would change the fingerprint (and break the licence).
+        # Use ONE stable value instead: an explicit FINGERPRINT_SEED, or the
+        # host's permanent service id (Render sets RENDER_SERVICE_ID).
+        if not WINDOWS_AVAILABLE:
+            seed = ((os.environ.get("FINGERPRINT_SEED") or "").strip()
+                    or (os.environ.get("RENDER_SERVICE_ID") or "").strip())
+            if seed:
+                return {"cpu": "CLOUD", "guid": seed.lower(),
+                        "anchor_name": "service", "anchor": seed.upper()}
+
         if WINDOWS_AVAILABLE:
             smbios = _read_smbios_windows()
             cpu = smbios.get("cpu_id", "") or _windows_cpu_registry_id()
