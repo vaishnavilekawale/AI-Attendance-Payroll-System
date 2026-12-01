@@ -77,7 +77,7 @@
         <div class="row">
             <div class="col-12">
                 <h2><i class="bi bi-pencil-square"></i> Edit Attendance</h2>
-                <p class="text-muted">Edit attendance time for {{ attendance.employee.name }} ({{ attendance.employee.employee_id }})</p>
+                <p class="text-muted">{% if is_new %}No attendance record exists for this day (absent). Enter IN/OUT to add it. {% endif %}Edit attendance time for {{ attendance.employee.name }} ({{ attendance.employee.employee_id }})</p>
             </div>
         </div>
 
@@ -94,10 +94,10 @@
             <div class="col-md-8">
                 <div class="card">
                     <div class="card-header bg-primary text-white">
-                        <h5 class="mb-0">Edit Attendance Details</h5>
+                        <h5 class="mb-0">{{ 'Add Attendance (Absent Day)' if is_new else 'Edit Attendance Details' }}</h5>
                     </div>
                     <div class="card-body">
-                        <form method="POST">
+                        <form method="POST" action="">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="date_from" value="{{ return_params.date_from }}">
                             <input type="hidden" name="date_to" value="{{ return_params.date_to }}">

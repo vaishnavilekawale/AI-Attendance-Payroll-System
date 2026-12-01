@@ -462,10 +462,17 @@
                                             </span>
                                         </td>
                                         <td>
+                                            {% if att.id %}
                                             <a href="{{ url_for('approvals.admin_edit_attendance', attendance_id=att.id, date_from=date_from.strftime('%Y-%m-%d'), date_to=date_to.strftime('%Y-%m-%d')) }}"
                                                class="btn btn-sm btn-primary">
                                                 <i class="bi bi-pencil-square"></i> Edit
                                             </a>
+                                            {% else %}
+                                            <a href="{{ url_for('approvals.admin_add_attendance', employee_id=att.employee_id, day_str=att.date.strftime('%Y-%m-%d'), date_from=date_from.strftime('%Y-%m-%d'), date_to=date_to.strftime('%Y-%m-%d')) }}"
+                                               class="btn btn-sm btn-primary" title="No attendance record - add IN/OUT manually">
+                                                <i class="bi bi-pencil-square"></i> Edit
+                                            </a>
+                                            {% endif %}
                                         </td>
                                     </tr>
                                     {% endfor %}

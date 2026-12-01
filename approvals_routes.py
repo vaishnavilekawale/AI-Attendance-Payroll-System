@@ -35,7 +35,7 @@ admin_approvals, manager_edit_attendance, admin_edit_attendance, etc.)
 has been updated project-wide (app.py, templates) to the
 "approvals."-prefixed form.
 """
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, session, current_app
 
@@ -660,6 +660,30 @@ def _sync_activities_with_admin_edit(attendance):
         a.hidden_by_admin = bool(before_in or after_out)
 
 
+class NoAttendanceRecord:
+    """
+    Read-only stand-in for an employee who has NO Attendance row on a day
+    (completely absent - never punched IN). It is NEVER added to the DB
+    session; it only lets the Approvals table and the edit form render such a
+    day exactly like a normal record. Saving the edit form creates the real row.
+    """
+    id = None
+    is_placeholder = True
+    in_time = None
+    out_time = None
+    display_out_time = None
+    total_hours = 0.0
+    late_entry = False
+    early_exit = False
+    overtime_hours = 0.0
+    status = 'absent'
+
+    def __init__(self, employee, day):
+        self.employee = employee
+        self.employee_id = employee.id
+        self.date = day
+
+
 @approvals_bp.route('/admin/edit-attendance/<int:attendance_id>', methods=['GET', 'POST'])
 @login_required
 def admin_edit_attendance(attendance_id):
@@ -675,10 +699,60 @@ def admin_edit_attendance(attendance_id):
         flash('Attendance record not found.', 'danger')
         return redirect(url_for('approvals.admin_approvals'))
 
+    return _admin_edit_attendance_flow(attendance)
+
+
+@approvals_bp.route('/admin/edit-attendance/new/<int:employee_id>/<day_str>', methods=['GET', 'POST'])
+@login_required
+def admin_add_attendance(employee_id, day_str):
+    """
+    Admin adds attendance for an employee who has NO record on that day
+    (completely absent). GET shows the same edit form with empty IN/OUT;
+    POST creates the Attendance row and then runs exactly the same
+    activity-sync + recalculation as a normal edit, so reports, payroll and
+    the dashboards all pick it up.
+    """
+    if session.get('user_role') != 'admin':
+        flash('Access denied. Admins only.', 'danger')
+        return redirect(url_for('attendance.dashboard'))
+
+    employee = db.session.get(Employee, employee_id)
+    try:
+        day = datetime.strptime(day_str, '%Y-%m-%d').date()
+    except ValueError:
+        day = None
+    if not employee or day is None:
+        flash('Employee or date not valid.', 'danger')
+        return redirect(url_for('approvals.admin_approvals'))
+
+    # A record appeared in the meantime (or the link is stale): edit that one.
+    existing = Attendance.query.filter_by(employee_id=employee.id, date=day).first()
+    if existing:
+        return redirect(url_for('approvals.admin_edit_attendance', attendance_id=existing.id,
+                                **{k: v for k, v in request.args.items() if k in ('date_from', 'date_to')}))
+
+    return _admin_edit_attendance_flow(NoAttendanceRecord(employee, day))
+
+
+def _admin_edit_attendance_flow(attendance):
+    """Shared GET/POST handler for editing an existing record or adding a missing one."""
+    is_new = getattr(attendance, 'is_placeholder', False)
+    attendance_id = attendance.id
     return_params = _approvals_return_params(attendance)
 
     if request.method == 'POST':
         try:
+            if is_new:
+                if not (request.form.get('in_time') or '').strip():
+                    flash('IN time is required to add attendance for this day.', 'danger')
+                    return render_template('admin_edit_attendance.html', attendance=attendance,
+                                           return_params=return_params, is_new=True)
+                placeholder = attendance
+                attendance = Attendance(employee_id=placeholder.employee_id, date=placeholder.date,
+                                        status='absent', total_hours=0.0)
+                db.session.add(attendance)
+                db.session.flush()
+                attendance_id = attendance.id
             current_app.logger.info("ADMIN ATTENDANCE EDIT - POST Request")
             current_app.logger.info(f"Attendance ID: {attendance_id}")
             current_app.logger.info(f"Employee ID: {attendance.employee_id}")
@@ -753,17 +827,20 @@ def admin_edit_attendance(attendance_id):
 
             current_app.logger.info("DATABASE COMMIT SUCCESS")
             current_app.logger.info(f"Attendance {attendance_id} edited by admin")
-            flash('Attendance updated successfully!', 'success')
+            flash('Attendance added successfully!' if is_new else 'Attendance updated successfully!', 'success')
             return redirect(url_for('approvals.admin_approvals', **_approvals_return_params(attendance)))
 
         except Exception as e:
+            db.session.rollback()
             current_app.logger.error(f"Error editing attendance: {e}")
             import traceback
             current_app.logger.error(traceback.format_exc())
             flash(f'Error updating attendance: {str(e)}', 'danger')
+            if is_new:
+                attendance = NoAttendanceRecord(db.session.get(Employee, placeholder.employee_id), placeholder.date)
 
     return render_template('admin_edit_attendance.html', attendance=attendance,
-                           return_params=return_params)
+                           return_params=return_params, is_new=is_new)
 
 
 # ============================================================
@@ -855,6 +932,24 @@ def admin_approvals():
     am, _, _, _ = get_services()
     for att in week_attendance:
         am._add_display_out_time(att, att.date)
+
+    # Completely absent employees (no Attendance row at all for a day in the
+    # range) must be editable too. Add a placeholder row for every active
+    # employee/day without a record (not before joining date, not in the
+    # future); its Edit button creates the real record.
+    existing_keys = {(a.employee_id, a.date) for a in week_attendance}
+    last_day = min(date_to, date.today())
+    day_count = (last_day - date_from).days + 1
+    if day_count > 0:
+        for offset in range(day_count):
+            day = date_from + timedelta(days=offset)
+            for emp in all_active_employees:
+                if (emp.id, day) in existing_keys:
+                    continue
+                if emp.joining_date and day < emp.joining_date:
+                    continue
+                week_attendance.append(NoAttendanceRecord(emp, day))
+        week_attendance.sort(key=lambda a: (-a.date.toordinal(), a.employee_id))
 
     # Get pending manual attendance requests for admin view (Managers' own
     # requests only - see get_pending_manual_attendance_requests).
