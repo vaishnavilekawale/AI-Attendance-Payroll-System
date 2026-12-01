@@ -429,3 +429,73 @@ def test_same_account_different_ifsc_or_unique_does_not_warn(client, make_admin)
     assert Employee.query.count() == 3          # all three really saved
     assert b'Warning: the same bank account' not in other_bank.data
     assert b'Warning: the same bank account' not in same_branch.data
+
+# ------------------------------------- early (one employee) then monthly run
+
+def test_early_advice_for_one_employee_then_rest_without_duplicate(app_context, make_employee, sent_mail):
+    """Leaver paid on the 15th -> bank gets only him; later run sends only the others."""
+    from bank_advice import send_bank_advice
+    from models import BankAdvice, Payroll
+    leaver = _bank_employee(make_employee, 'EMP0001')
+    other = _bank_employee(make_employee, 'EMP0002', bank_account_number='555')
+    _payroll(leaver, net=10000.0)
+    _enable()
+
+    first = send_bank_advice(10, 2026, employee_ids=[leaver.id])
+    assert first['success'] and first['count'] == 1 and first['total'] == 10000.0
+
+    _payroll(other, net=20000.0)
+    second = send_bank_advice(10, 2026)          # what the automatic run does
+    assert second['success'] and second['count'] == 1 and second['total'] == 20000.0
+    assert len([m for m in sent_mail if m['to'] == 'payroll@bank.com']) == 2
+
+    again = send_bank_advice(10, 2026)
+    assert not again['success'] and again['already_sent']
+
+    rec = BankAdvice.query.filter_by(month=10, year=2026).one()
+    assert rec.employee_count == 2 and rec.total_amount == 30000.0
+    assert Payroll.query.filter(Payroll.bank_advised_at.is_(None)).count() == 0
+
+
+def test_early_advice_works_for_inactive_leaver(app_context, make_employee, sent_mail):
+    from bank_advice import send_bank_advice
+    from database import db
+    leaver = _bank_employee(make_employee, 'EMP0001')
+    leaver.status = 'inactive'
+    db.session.commit()
+    _payroll(leaver, net=10000.0)
+    _enable()
+    assert not send_bank_advice(10, 2026)['success']            # monthly run ignores inactive
+    assert send_bank_advice(10, 2026, employee_ids=[leaver.id])['success']
+
+
+def test_preview_and_send_route_for_single_employee(client, make_admin, make_employee, sent_mail):
+    _login(client, make_admin)
+    a = _payroll(_bank_employee(make_employee, 'EMP0001'))
+    _payroll(_bank_employee(make_employee, 'EMP0002', bank_account_number='555'))
+    _enable()
+    client.post('/payroll/bank-advice/send',
+                data={'month': '10', 'year': '2026', 'employee_id': str(a.employee_id)}, follow_redirects=True)
+    from bank_advice import collect_advice_rows
+    rows, _ = collect_advice_rows(10, 2026)
+    assert [r['employee_id'] for r in rows] == ['EMP0002']
+
+
+def test_mark_month_as_advised_repairs_pre_tracking_month(app_context, make_employee, sent_mail):
+    """Advice already SENT before tracking: payable employees get marked, left-out one stays pending."""
+    from bank_advice import mark_month_as_advised, collect_advice_rows
+    from database import db
+    from models import BankAdvice, Payroll
+    from datetime import datetime
+    a = _payroll(_bank_employee(make_employee, 'EMP0001'))
+    b = _payroll(_bank_employee(make_employee, 'EMP0002', bank_account_number='555'))
+    c = _payroll(_bank_employee(make_employee, 'EMP0003', bank_account_number=''))   # left out
+    _enable()
+    assert mark_month_as_advised(10, 2026) == []                  # no SENT record -> nothing
+    db.session.add(BankAdvice(month=10, year=2026, status='sent', sent_at=datetime(2026, 12, 1, 12, 40)))
+    db.session.commit()
+    assert sorted(mark_month_as_advised(10, 2026)) == sorted([a.employee.name, b.employee.name])
+    db.session.expire_all()
+    assert Payroll.query.filter(Payroll.bank_advised_at.is_(None)).one().id == c.id
+    rows, _ = collect_advice_rows(10, 2026)
+    assert rows == []

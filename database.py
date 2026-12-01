@@ -345,6 +345,24 @@ def init_db(app):
         except Exception as e:
             print(f"Note: employee_login table may not exist yet: {e}")
         
+        # Bank Payment Advice: per-payroll "already sent to the bank" marker
+        try:
+            payroll_cols = [col['name'] for col in inspector.get_columns('payroll')]
+            if 'bank_advised_at' not in payroll_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(db.text("ALTER TABLE payroll ADD COLUMN bank_advised_at DATETIME"))
+                    conn.commit()
+                # Months whose advice was already emailed before this column
+                # existed: mark those payrolls as sent so they are not paid twice.
+                with db.engine.connect() as conn:
+                    conn.execute(db.text(
+                        "UPDATE payroll SET bank_advised_at = (SELECT b.sent_at FROM bank_advice b "
+                        "WHERE b.month = payroll.month AND b.year = payroll.year AND b.status = 'sent') "
+                        "WHERE EXISTS (SELECT 1 FROM bank_advice b WHERE b.month = payroll.month "
+                        "AND b.year = payroll.year AND b.status = 'sent')"))
+                    conn.commit()
+        except Exception as e:
+            print(f"Note: could not add payroll.bank_advised_at: {e}")
         # Bank Payment Advice: employee IFSC + payroll_settings bank columns
         try:
             emp_cols = [col['name'] for col in inspector.get_columns('employees')]

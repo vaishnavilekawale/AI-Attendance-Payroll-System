@@ -234,6 +234,19 @@
                                                 </a>
                                                 {% endif %}
                                                 {% endif %}
+                                                {% if bank_advice_enabled %}
+                                                {% if payroll.bank_advised_at %}
+                                                <span class="btn btn-sm btn-outline-secondary disabled" title="Bank already told to pay this employee on {{ payroll.bank_advised_at.strftime('%d %b %Y %H:%M') }}">
+                                                    <i class="bi bi-bank2"></i>
+                                                </span>
+                                                {% else %}
+                                                <button type="button" class="btn btn-sm btn-warning" title="Send ONLY this employee to the bank"
+                                                        data-bs-toggle="modal" data-bs-target="#bankAdviceModal"
+                                                        data-employee-id="{{ payroll.employee_id }}" data-employee-name="{{ payroll.employee.name|e }}">
+                                                    <i class="bi bi-bank"></i>
+                                                </button>
+                                                {% endif %}
+                                                {% endif %}
                                             </div>
                                         </td>
                                     </tr>
@@ -301,9 +314,14 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="month" value="{{ month }}">
                     <input type="hidden" name="year" value="{{ year }}">
+                    <input type="hidden" name="employee_id" id="bankAdviceEmployeeId" value="">
                     <div class="modal-body">
-                        <p>The PDF listing every employee's name, bank, account no., IFSC, mobile, email and
-                           <strong>net salary</strong> will be emailed to the bank address saved in Payroll Settings.</p>
+                        <div class="alert alert-info" id="bankAdviceScope">
+                            Everyone in this month's payroll whom the bank has <strong>not been told about yet</strong>.
+                        </div>
+                        <p>The PDF listing the name, bank, account no., IFSC, mobile, email and
+                           <strong>net salary</strong> will be emailed to the bank address saved in Payroll Settings.
+                           Employees already sent to the bank earlier are never listed again.</p>
                         <div class="form-check mb-3">
                             <input class="form-check-input" type="checkbox" name="notify_employees" id="notifyEmployees" checked>
                             <label class="form-check-label" for="notifyEmployees">
@@ -319,9 +337,12 @@
                             </label>
                         </div>
                         {% if bank_advice and bank_advice.status == 'sent' %}
-                        <div class="alert alert-warning mb-0">
-                            <i class="bi bi-exclamation-triangle"></i> The bank was already sent this month's advice.
-                            Sending again will email the bank a second time - only do this if the bank asked for a corrected advice.
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="resend_advised" id="resendAdvised">
+                            <label class="form-check-label" for="resendAdvised">
+                                Also include employees the bank <strong>already received</strong> (corrected copy)
+                                <small class="d-block text-danger">Only if the bank asked for it - otherwise those employees could be paid twice.</small>
+                            </label>
                         </div>
                         {% endif %}
                     </div>
@@ -336,6 +357,21 @@
     {% endif %}
 
     <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+    <script>
+        // bank advice modal: opened from a row button = that employee only
+        document.addEventListener('DOMContentLoaded', function () {
+            var modal = document.getElementById('bankAdviceModal');
+            if (!modal) { return; }
+            modal.addEventListener('show.bs.modal', function (ev) {
+                var btn = ev.relatedTarget;
+                var id = btn && btn.getAttribute('data-employee-id');
+                document.getElementById('bankAdviceEmployeeId').value = id || '';
+                document.getElementById('bankAdviceScope').innerHTML = id
+                    ? 'ONLY <strong>' + btn.getAttribute('data-employee-name') + '</strong> will be sent to the bank now (e.g. an employee who left). Everyone else stays pending for the normal monthly run.'
+                    : 'Everyone in this month\'s payroll whom the bank has <strong>not been told about yet</strong>.';
+            });
+        });
+    </script>
     <script>
         // Auto-hide flash messages after 4 seconds (modal alerts are left alone)
         document.addEventListener('DOMContentLoaded', function () {

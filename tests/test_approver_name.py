@@ -117,4 +117,7 @@ def test_admin_approvals_page_shows_admin_not_employee(flask_app, make_admin, ma
         s['user_role'] = 'admin'
     html = c.get('/admin/approvals?date_from=2020-01-01&date_to=2030-12-31').data.decode()
     assert f'{admin.username} (Admin)' in html
-    assert 'First Employee' not in html
+    # 'First Employee' may appear as an editable ABSENT row (no attendance record),
+    # but must never appear as the approver: every occurrence is such a row's name cell.
+    assert html.count('First Employee') == html.count('<td>First Employee</td>')
+    assert html.count('First Employee') == html.count(f'/admin/edit-attendance/new/{first.id}/')

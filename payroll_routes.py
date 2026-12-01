@@ -247,9 +247,14 @@ def bank_advice_preview():
     month = request.args.get('month', datetime.now().month, type=int)
     year = request.args.get('year', datetime.now().year, type=int)
 
-    rows, skipped = collect_advice_rows(month, year)
+    employee_id = request.args.get('employee_id', type=int)
+    rows, skipped = collect_advice_rows(
+        month, year,
+        employee_ids=[employee_id] if employee_id else None,
+        include_advised=request.args.get('all') == '1',
+    )
     if not rows:
-        flash('No payroll with complete bank details found for this month. '
+        flash('No payroll with complete bank details found for this month (employees already sent to the bank are not listed again). '
               'Calculate payroll first and make sure employees have account number + IFSC.', 'warning')
         return redirect(url_for('payroll.payroll', month=month, year=year))
 
@@ -274,19 +279,28 @@ def bank_advice_send():
     # By default only employees who have NOT yet received this month's payslip
     # email are mailed, so nobody gets the same payslip twice.
     resend_to_all = request.form.get('resend_to_all') == 'on'
+    # Optional: send the advice for ONE employee only (e.g. someone who left
+    # mid-month). Without it, everyone the bank has not been told about yet is sent.
+    employee_id = request.form.get('employee_id', type=int)
+    # Re-send employees the bank already got (e.g. bank asked for a corrected copy).
+    resend_advised = request.form.get('resend_advised') == 'on'
 
     try:
-        result = send_bank_advice(month, year, force=True)
+        result = send_bank_advice(month, year, force=resend_advised,
+                                  employee_ids=[employee_id] if employee_id else None)
         if result['success']:
             flash(result['message'], 'success')
         else:
-            flash(result['message'], 'danger')
+            flash(result['message'], 'warning' if result.get('already_sent') else 'danger')
         if result.get('skipped'):
             flash('Left out of the advice (fix their profile and re-send): ' + '; '.join(result['skipped']), 'warning')
 
         # Employees are told "salary will be credited" only once the bank has the advice.
-        if result['success'] and notify_employees:
-            sent, failed = email_payslips_with_credit_notice(month, year, only_unsent=not resend_to_all)
+        # (also when the bank already has everyone - nothing new to tell it)
+        if (result['success'] or result.get('already_sent')) and notify_employees:
+            sent, failed = email_payslips_with_credit_notice(
+                month, year, only_unsent=not resend_to_all,
+                employee_ids=[employee_id] if employee_id else None)
             flash(f'Payslip email sent to {sent} employee(s)'
                   + ('' if resend_to_all else ' (employees who already got it were skipped)') + '.',
                   'success' if not failed else 'warning')

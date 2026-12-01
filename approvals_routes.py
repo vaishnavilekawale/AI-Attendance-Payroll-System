@@ -938,11 +938,14 @@ def admin_approvals():
     # employee/day without a record (not before joining date, not in the
     # future); its Edit button creates the real record.
     existing_keys = {(a.employee_id, a.date) for a in week_attendance}
+    # Capped to the most recent 62 days of the range so a huge range
+    # (e.g. several years) can never produce thousands of rows.
     last_day = min(date_to, date.today())
-    day_count = (last_day - date_from).days + 1
+    first_day = max(date_from, last_day - timedelta(days=61))
+    day_count = (last_day - first_day).days + 1
     if day_count > 0:
         for offset in range(day_count):
-            day = date_from + timedelta(days=offset)
+            day = first_day + timedelta(days=offset)
             for emp in all_active_employees:
                 if (emp.id, day) in existing_keys:
                     continue

@@ -61,28 +61,47 @@ def _month_name(month):
     return calendar.month_name[int(month)]
 
 
-def get_advice_path(year, month):
-    """Absolute path of the advice PDF, always under Config.UPLOAD_FOLDER."""
+def get_advice_path(year, month, suffix=None):
+    """Absolute path of the advice PDF, always under Config.UPLOAD_FOLDER.
+
+    ``suffix`` is used for 2nd, 3rd... advices of the same month (e.g. an
+    employee paid early, then everybody else on the 1st) so earlier PDFs
+    are kept for audit instead of being overwritten.
+    """
+    extra = f"_{suffix}" if suffix else ''
     return os.path.join(
         Config.UPLOAD_FOLDER, 'bank_advice', str(year), f"{int(month):02d}",
-        f"bank_advice_{year}_{int(month):02d}.pdf",
+        f"bank_advice_{year}_{int(month):02d}{extra}.pdf",
     )
 
 
-def collect_advice_rows(month, year):
+def collect_advice_rows(month, year, employee_ids=None, include_advised=False):
     """
     Return ``(rows, skipped)`` for the month.
+
+    By default only payrolls the bank has NOT been told about yet are
+    included (``bank_advised_at`` empty), so an employee paid early (e.g. one
+    who left mid-month) is never paid twice when everybody else is sent later.
+
+    employee_ids    - restrict to these Employee.id values (e.g. one leaver).
+                      Inactive employees are allowed in that case, because a
+                      leaver is usually already marked inactive.
+    include_advised - also include payrolls already sent to the bank (re-send).
 
     rows    - list of dicts ready for the PDF (employees who can be paid)
     skipped - list of ``(employee, reason)`` for employees left out
     """
-    payrolls = (
+    query = (
         Payroll.query.filter_by(month=month, year=year)
         .join(Employee, Payroll.employee_id == Employee.id)
-        .filter(Employee.status == 'active')
-        .order_by(Employee.employee_id)
-        .all()
     )
+    if employee_ids:
+        query = query.filter(Payroll.employee_id.in_(list(employee_ids)))
+    else:
+        query = query.filter(Employee.status == 'active')
+    if not include_advised:
+        query = query.filter(Payroll.bank_advised_at.is_(None))
+    payrolls = query.order_by(Employee.employee_id).all()
     rows, skipped = [], []
     for payroll in payrolls:
         emp = payroll.employee
@@ -99,6 +118,7 @@ def collect_advice_rows(month, year):
             skipped.append((emp, 'IFSC code missing'))
             continue
         rows.append({
+            'payroll_id': payroll.id,
             'employee_id': emp.employee_id,
             'name': emp.name,
             'bank_name': (emp.bank_name or '').strip(),
@@ -225,13 +245,13 @@ def generate_advice_pdf(rows, month, year, company, settings, output_path):
 # send bank advice
 # ----------------------------------------------------------------------
 
-def send_bank_advice(month, year, force=False, email_service=None):
+def send_bank_advice(month, year, force=False, email_service=None, employee_ids=None):
     """Thread-safe wrapper: a second concurrent call is refused instead of racing."""
     if not _send_lock.acquire(blocking=False):
         return {'success': False, 'in_progress': True,
                 'message': 'Bank advice is already being sent - please wait a moment and check the status above.'}
     try:
-        return _send_bank_advice_locked(month, year, force, email_service)
+        return _send_bank_advice_locked(month, year, force, email_service, employee_ids)
     except Exception:
         db.session.rollback()
         raise
@@ -239,15 +259,17 @@ def send_bank_advice(month, year, force=False, email_service=None):
         _send_lock.release()
 
 
-def _send_bank_advice_locked(month, year, force=False, email_service=None):
+def _send_bank_advice_locked(month, year, force=False, email_service=None, employee_ids=None):
     """
     Generate the advice PDF for (month, year) and email it to the bank.
 
     Returns a dict: ``success``, ``message``, plus ``count``, ``total``,
     ``skipped`` (list of "Name - reason") and ``path`` when a PDF was built.
-    ``force=False`` refuses to e-mail the bank again if this month was
-    already sent (the automatic run uses that); the manual button passes
-    ``force=True``.
+    Only payrolls the bank has not been told about yet are included, so a
+    month can be sent in parts (one leaver paid on the 15th, everybody else
+    on the 1st) and nobody is ever listed twice. ``employee_ids`` limits the
+    advice to those employees. ``force=True`` re-sends payrolls that were
+    already sent (e.g. the bank asked for a corrected copy).
     """
     settings = PayrollSettings.get_settings()
     if not settings.bank_advice_enabled:
@@ -258,19 +280,28 @@ def _send_bank_advice_locked(month, year, force=False, email_service=None):
         return {'success': False, 'message': 'No valid bank email address saved in Payroll Settings.'}
 
     record = BankAdvice.query.filter_by(month=month, year=year).first()
-    if record and record.status == 'sent' and not force:
-        return {'success': False, 'already_sent': True,
-                'message': f'Bank advice for {month}/{year} was already sent on '
-                           f'{record.sent_at:%d %b %Y %H:%M}.'}
 
-    rows, skipped = collect_advice_rows(month, year)
+    rows, skipped = collect_advice_rows(month, year, employee_ids=employee_ids,
+                                        include_advised=bool(force))
     skipped_text = [f"{e.name} ({e.employee_id}) - {why}" for e, why in skipped]
     if not rows:
+        already = Payroll.query.filter(
+            Payroll.month == month, Payroll.year == year,
+            Payroll.bank_advised_at.isnot(None)).count()
+        if already and not skipped:
+            when = f" on {record.sent_at:%d %b %Y %H:%M}" if record and record.sent_at else ''
+            return {'success': False, 'already_sent': True,
+                    'message': f'Bank advice for {month}/{year} was already sent{when}. '
+                               f'No employee is left that the bank has not been told about.'}
         return {'success': False, 'skipped': skipped_text,
                 'message': 'No employee with calculated payroll and complete bank details for this month.'}
 
     company = CompanySettings.get_settings()
-    path = get_advice_path(year, month)
+    earlier_batch = Payroll.query.filter(
+        Payroll.month == month, Payroll.year == year,
+        Payroll.bank_advised_at.isnot(None)).count() > 0
+    path = get_advice_path(year, month,
+                           suffix=datetime.now().strftime('%d%H%M%S') if earlier_batch else None)
     generate_advice_pdf(rows, month, year, company, settings, path)
     total = round(sum(r['net_salary'] for r in rows), 2)
 
@@ -285,8 +316,6 @@ def _send_bank_advice_locked(month, year, force=False, email_service=None):
             if record is None:
                 raise
     record.file_path = path
-    record.employee_count = len(rows)
-    record.total_amount = total
     record.skipped_count = len(skipped)
     record.sent_to = ', '.join(recipients)
     record.generated_at = datetime.now()
@@ -318,15 +347,46 @@ def _send_bank_advice_locked(month, year, force=False, email_service=None):
                 'skipped': skipped_text,
                 'message': 'Could not email the bank: ' + '; '.join(failures)}
 
+    now = datetime.now()
     record.status = 'sent'
-    record.sent_at = datetime.now()
+    record.sent_at = now
     record.error_message = ('; '.join(failures)[:500]) if failures else None
+    # Remember who the bank has been told to pay, so the next advice for this
+    # month (or the automatic run on the 1st) lists only the remaining people.
+    Payroll.query.filter(Payroll.id.in_([r['payroll_id'] for r in rows])).update(
+        {Payroll.bank_advised_at: now}, synchronize_session=False)
+    db.session.flush()
+    advised = Payroll.query.filter(Payroll.month == month, Payroll.year == year,
+                                   Payroll.bank_advised_at.isnot(None)).all()
+    record.employee_count = len(advised)
+    record.total_amount = round(sum(float(p.net_salary or 0) for p in advised), 2)
     db.session.commit()
     message = f'Bank advice for {len(rows)} employee(s), total Rs. {total:,.2f}, sent to {", ".join(recipients)}.'
     if failures:
         message += ' Some recipients failed: ' + '; '.join(failures)
     return {'success': True, 'message': message, 'path': path, 'count': len(rows),
             'total': total, 'skipped': skipped_text}
+
+
+def mark_month_as_advised(month, year):
+    """
+    One-time repair for a month whose advice was e-mailed BEFORE per-employee
+    tracking existed (or whose marker was lost): flag every payroll that the
+    old advice would have contained (active, net > 0, account + IFSC present)
+    as "already sent to the bank". Employees who were left out (missing bank
+    details / zero salary) stay pending. Returns the list of employees marked.
+    """
+    record = BankAdvice.query.filter_by(month=month, year=year).first()
+    if not record or record.status != 'sent':
+        return []
+    when = record.sent_at or datetime.now()
+    rows, _ = collect_advice_rows(month, year)     # = still-pending payable employees
+    ids = [r['payroll_id'] for r in rows]
+    if ids:
+        Payroll.query.filter(Payroll.id.in_(ids)).update(
+            {Payroll.bank_advised_at: when}, synchronize_session=False)
+        db.session.commit()
+    return [r['name'] for r in rows]
 
 
 # ----------------------------------------------------------------------
@@ -362,7 +422,7 @@ def ensure_payslip(payroll, employee):
     return path
 
 
-def email_payslips_with_credit_notice(month, year, only_unsent=True, email_service=None):
+def email_payslips_with_credit_notice(month, year, only_unsent=True, email_service=None, employee_ids=None):
     """
     Email each employee's payslip with the "credited in 1-2 days" note.
     Returns ``(sent, failed)`` where failed is a list of "Name: reason".
@@ -379,7 +439,8 @@ def email_payslips_with_credit_notice(month, year, only_unsent=True, email_servi
     payrolls = (
         Payroll.query.filter_by(month=month, year=year)
         .join(Employee, Payroll.employee_id == Employee.id)
-        .filter(Employee.status == 'active').all()
+        .filter(Employee.status == 'active' if not employee_ids else Payroll.employee_id.in_(list(employee_ids)))
+        .all()
     )
     for payroll in payrolls:
         if only_unsent and payroll.email_sent:

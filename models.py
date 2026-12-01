@@ -304,6 +304,9 @@ class Payroll(db.Model):
     payslip_generated = db.Column(db.Boolean, default=False)
     payslip_path = db.Column(db.String(255))
     email_sent = db.Column(db.Boolean, default=False)
+    # When this payroll's net salary was included in a Bank Payment Advice that
+    # was emailed to the bank. NULL = bank has not been told to pay it yet.
+    bank_advised_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=now_ist)
     updated_at = db.Column(db.DateTime, default=now_ist, onupdate=now_ist)
     
