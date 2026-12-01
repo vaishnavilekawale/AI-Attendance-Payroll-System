@@ -61,3 +61,18 @@ def test_add_requires_in_time(client, app_context, make_admin, make_employee):
     r = client.post(f'/admin/edit-attendance/new/{emp.id}/{past}', data={'in_time': '', 'out_time': ''})
     assert r.status_code == 200
     assert Attendance.query.filter_by(employee_id=emp.id, date=past).count() == 0
+
+
+def test_sunday_not_listed_as_absent_row(client, app_context, make_admin, make_employee):
+    from datetime import date, timedelta
+    admin = make_admin()
+    emp = make_employee(employee_id='EMP0103', email='a4@x.com')
+    _login_admin(client, admin)
+    today = date.today()
+    sunday = today - timedelta(days=(today.weekday() + 1) % 7 or 7)   # most recent past Sunday
+    monday = sunday + timedelta(days=1)
+    assert sunday.weekday() == 6
+    r = client.get(f'/admin/approvals?date_from={sunday}&date_to={monday}')
+    body = r.get_data(as_text=True)
+    assert f'/admin/edit-attendance/new/{emp.id}/{sunday}' not in body
+    assert f'/admin/edit-attendance/new/{emp.id}/{monday}' in body

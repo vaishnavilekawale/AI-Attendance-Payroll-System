@@ -946,6 +946,8 @@ def admin_approvals():
     if day_count > 0:
         for offset in range(day_count):
             day = first_day + timedelta(days=offset)
+            if day.weekday() == 6:      # Sunday = weekly off, nobody is "absent"
+                continue
             for emp in all_active_employees:
                 if (emp.id, day) in existing_keys:
                     continue
