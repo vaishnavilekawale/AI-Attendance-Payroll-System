@@ -349,8 +349,11 @@ def init_db(app):
         try:
             payroll_cols = [col['name'] for col in inspector.get_columns('payroll')]
             if 'bank_advised_at' not in payroll_cols:
+                # Type chosen per database: DATETIME on SQLite, TIMESTAMP on
+                # PostgreSQL (which has no DATETIME type) / MySQL etc.
+                ts_type = db.DateTime().compile(dialect=db.engine.dialect)
                 with db.engine.connect() as conn:
-                    conn.execute(db.text("ALTER TABLE payroll ADD COLUMN bank_advised_at DATETIME"))
+                    conn.execute(db.text(f"ALTER TABLE payroll ADD COLUMN bank_advised_at {ts_type}"))
                     conn.commit()
                 # Months whose advice was already emailed before this column
                 # existed: mark those payrolls as sent so they are not paid twice.
@@ -512,5 +515,3 @@ def init_db(app):
                 print(f"    {employee_id_str}: {temp_password}")
         else:
             print("EmployeeLogin accounts already exist.")
-
-            

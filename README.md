@@ -78,7 +78,7 @@ It ships as a **Windows installer / `.exe`** built with PyInstaller and Inno Set
 | **Multiple IN/OUT pairs per day** | Every IN→OUT pair is stored as an activity; working hours are the exact sum of all pairs |
 | **Auto-logout approval** | At **23:59** every day, anyone who never punched out gets a *logout approval request* that a manager/admin approves or rejects. A startup pass also backfills requests missed while the PC was off |
 | **Manual fallback with approval** | Password-verified manual attendance, gated behind manager/admin approval |
-| **Admin / manager attendance edit** | Managers and admins can correct IN/OUT times; calculations are re-run from the edited times |
+| **Admin / manager attendance edit** | Managers and admins can correct IN/OUT times; calculations are re-run from the edited times. In **Admin → Approvals → Attendance Records (All Employees)** an employee who has **no record at all** for a day (completely absent, never punched IN) is also listed as an *Absent* row with an **Edit** button: entering IN (and optionally OUT) creates the attendance record, and reports, payroll and dashboards update like any other edit. Employees are not listed before their joining date or for future days, and at most the latest 62 days of the selected range get such rows |
 | **Full audit trail** | `attendance_type`, `approval_status`, `submission_timestamp` on every record |
 | **One shared rule engine** | Present / Late / Half-Day / Absent / Overtime computed in one place (`services/attendance_calculator.py`) for face *and* manual punches |
 | **Paid holidays** | Admin adds company holidays (e.g. Diwali) in **Settings → Holiday Calendar**. A holiday behaves exactly like a Sunday: attendance is blocked, nobody is marked absent, and no salary is deducted. Dashboards, attendance and payroll pages show the holiday name (`holiday_utils.py`) |
@@ -96,7 +96,11 @@ It ships as a **Windows installer / `.exe`** built with PyInstaller and Inno Set
 - **Leave report PDF** — leave balances and every leave day, for all employees or one, per year
 - **Automated monthly payroll** via APScheduler for the month just completed. The **Payroll Generation Day** (1 to 31, default the 1st; 31 means the last day of the month) and time (default 12:01) are set in **Payroll → Payroll Settings**. A startup **reconciliation pass** backfills any period missed while the PC was off
 - **One payslip email per employee per month** — when payroll runs (automatically or catching up after the PC was off), every employee whose payslip was **already emailed** is left untouched: not recalculated and not mailed again. Everyone else (no payroll yet, a payroll calculated mid-month, a PDF generated but never emailed, or an email that failed) is **recalculated for the full month**, gets a fresh PDF and is emailed. Sending a payslip by hand in **Payroll** marks it as emailed; the *Send Email* button asks for confirmation before re-sending one that was already sent
-- **Bank Payment Advice (salary transfer)** — optional, enabled in **Payroll → Payroll Settings**. A PDF listing every employee's name, bank, account number, IFSC, mobile, e-mail and **net salary** (with the grand total and the amount in words) is e-mailed to your bank's payroll desk, and employees' payslip e-mails can carry a *"salary will be credited in 1 to 2 working days"* note (text configurable). It can be sent automatically after auto payroll or manually from **Payroll → Send to Bank**; **Bank Advice PDF** downloads a preview without sending. Employees without an account number and IFSC are left out and listed so you can fix their profile. The `bank_advice` table makes sure the bank is never e-mailed twice for the same month unless you send again on purpose
+- **Bank Payment Advice (salary transfer)** — optional, enabled in **Payroll → Payroll Settings**. A PDF listing each employee's name, bank, account number, IFSC, mobile, e-mail and **net salary** (with the grand total and the amount in words) is e-mailed to your bank's payroll desk, and employees' payslip e-mails can carry a *"salary will be credited in 1 to 2 working days"* note (text configurable). It can be sent automatically after auto payroll or manually from **Payroll → Send to Bank**; **Bank Advice PDF** downloads a preview without sending. Employees without an account number and IFSC are left out and listed so you can fix their profile.
+  - **Nobody is paid twice.** Every payroll row remembers when the bank was told to pay it (`payroll.bank_advised_at`). An advice only ever lists employees the bank has **not** been told about yet, so a month can be sent in parts.
+  - **Pay one employee early** (e.g. someone who left mid-month): calculate their payroll, then click the yellow bank button in **their row** → only that employee is sent (a grey bank button means "already sent"; inactive employees are allowed this way). On the 1st the automatic run (or **Send to Bank**) lists only the remaining employees; the employee already paid is not listed again. Each extra advice of a month is saved as its own PDF.
+  - **Re-send on purpose** (bank asked for a corrected copy): tick *Also include employees the bank already received* in the Send to Bank dialog.
+  - The `bank_advice` row of a month is a cumulative summary (total employees and amount sent so far). Do **not** delete `payroll` rows with SQL after the bank was told — the "sent" marker lives on those rows; use **Calculate Payroll** to recalculate (it keeps the marker)
 - **Payroll Settings page** — generation day/time, auto-generate and auto-email switches, payslip storage folder, monthly Professional Tax amounts, Bank Payment Advice details and company details / logo that appear on the payslip
 - **AES-256 password-protected PDF payslips** (ReportLab + pikepdf) with automated email delivery (SMTP can be entered in **Settings → Email Configuration**, with a *Test Email Connection* button, or set in `.env`). Admins or employees can set a **custom payslip password**; otherwise a default formula derived from the employee's own details is used
 - Admin dashboard analytics, department-wise stats, and PDF export for admin and employee reports. The **Department-wise Attendance** chart is fully **responsive**: vertical bars on desktop, horizontal bars on phones (or when there are more than 6 departments) with a fixed readable height, whole-number axis, rounded bars, a tooltip showing the department's employee count, an empty state, and automatic redraw when the phone is rotated
@@ -200,8 +204,8 @@ Created automatically on first start (`db.create_all()` plus small, safe column 
 | `attendance` · `attendance_activities` | One row per employee per day, plus every IN/OUT pair |
 | `logout_approval_requests` | Auto-logout requests awaiting manager/admin approval |
 | `attendance_settings_history` · `working_hours` · `settings` · `company_settings` | Versioned attendance rules, office hours, company details |
-| `payroll` · `payroll_settings` | Generated payslip rows (with `payslip_generated` / `email_sent` flags) and payroll rules: generation day/time, auto switches, Professional Tax, Bank Payment Advice settings |
-| `bank_advice` | One row per month: when the Bank Payment Advice was sent, to whom, and the status (so the bank is never mailed twice automatically) |
+| `payroll` · `payroll_settings` | Generated payslip rows (with `payslip_generated` / `email_sent` / `bank_advised_at` flags) and payroll rules: generation day/time, auto switches, Professional Tax, Bank Payment Advice settings |
+| `bank_advice` | One row per month: cumulative summary of the Bank Payment Advice (last sent time, recipients, status, employees and amount sent so far). Who was already sent is tracked per employee in `payroll.bank_advised_at`, so the bank is never told to pay anybody twice automatically |
 | `holidays` | Company paid holidays (one row per date, with a name) |
 | `employee_leaves` · `leave_quotas` | Paid leave days (one row per employee per day: CL / SL / EL) and the yearly quotas (company default, or per employee) |
 | `leave_requests` | Employee leave applications and the admin's decision (pending / approved / rejected / cancelled) |
@@ -215,7 +219,7 @@ The **vendor portal** (see [section 15](#15--vendor-license-portal-selling-licen
 | **Kiosk** | `/` (public, auto-scan), `POST /api/auto-scan-attendance` |
 | **Auth** | `/login` (admin and employee tabs), `/logout`, `/forgot-password`, `/employee-forgot-password`, `/change-password`, `/employee-change-password` |
 | **Setup & license** | `/setup/` (admin → company → license → done), `/license` (lock screen), `/license/activate` |
-| **Admin** | `/dashboard`, `/employees`, `/face-registration/<id>`, `/attendance`, `/payroll` (+ `POST /payroll/calculate`, `/payroll/payslip/<id>`, `/payroll/send-email/<id>`, `/payroll/bank-advice/preview`, `POST /payroll/bank-advice/send`), `/payroll-settings`, `/reports`, `/settings` (+ `POST /settings/email`, `POST /admin/backup/run-now`, `POST /admin/backup/restore`, `POST /settings/holidays/add`, `POST /settings/holidays/<id>/delete`, `/settings/holidays/pdf?year=2026\|all`), `/settings/leaves` (+ `POST /settings/leaves/add`, `POST /settings/leaves/<id>/delete`, `POST /settings/leaves/quotas`, `/settings/leaves/pdf?year=2026`, `POST /settings/leaves/requests/<id>/approve\|reject`), `/my-leaves` (+ `POST /my-leaves/apply`, `POST /my-leaves/<id>/cancel`), `/admin/approvals`, `/admin/pending-manual-attendance`, `/admin/login-audit` (+ `/admin/login-audit/pdf`), `POST /employees/<id>/unlock`, `/admin/manage-admins`, `POST /admin/<id>/unlock`, `POST /admin/unlock-request`, `/admin/unlock/<token>` |
+| **Admin** | `/dashboard`, `/employees`, `/face-registration/<id>`, `/attendance`, `/payroll` (+ `POST /payroll/calculate`, `/payroll/payslip/<id>`, `/payroll/send-email/<id>`, `/payroll/bank-advice/preview`, `POST /payroll/bank-advice/send` — optional `employee_id` = that employee only, `resend_advised` = include already-sent), preview accepts `employee_id` and `all=1`), `/payroll-settings`, `/reports`, `/settings` (+ `POST /settings/email`, `POST /admin/backup/run-now`, `POST /admin/backup/restore`, `POST /settings/holidays/add`, `POST /settings/holidays/<id>/delete`, `/settings/holidays/pdf?year=2026\|all`), `/settings/leaves` (+ `POST /settings/leaves/add`, `POST /settings/leaves/<id>/delete`, `POST /settings/leaves/quotas`, `/settings/leaves/pdf?year=2026`, `POST /settings/leaves/requests/<id>/approve\|reject`), `/my-leaves` (+ `POST /my-leaves/apply`, `POST /my-leaves/<id>/cancel`), `/admin/approvals`, `/admin/edit-attendance/<id>`, `/admin/edit-attendance/new/<employee_id>/<YYYY-MM-DD>` (add attendance for an absent day), `/admin/pending-manual-attendance`, `/admin/login-audit` (+ `/admin/login-audit/pdf`), `POST /employees/<id>/unlock`, `/admin/manage-admins`, `POST /admin/<id>/unlock`, `POST /admin/unlock-request`, `/admin/unlock/<token>` |
 | **Manager** | `/manager/approvals`, `/manager/pending-manual-attendance`, `/manager/edit-attendance/<id>` |
 | **Employee** | `/employee-dashboard`, `/employee-attendance`, `/employee-payroll` (+ `POST /employee/set-payslip-password`), `/employee-reports`, `/employee-profile` |
 
@@ -602,7 +606,7 @@ Not included yet: half-day leave, e-mail notifications about requests, and a Man
 2. **Employees** are marked present by the kiosk screen, or log in and use **My Attendance**.
 3. At **23:59** anyone who never punched out gets a logout approval request → **manager/admin** approves or rejects it.
 4. On the configured **Payroll Generation Day** (default the 1st) payroll for the previous month is calculated, payslip PDFs are created and emailed. Employees who already received their payslip are skipped; everyone else is recalculated for the full month and emailed.
-5. If **Bank Payment Advice** is on, the net-salary list is e-mailed to the bank (automatically, or with **Payroll → Send to Bank**).
+5. If **Bank Payment Advice** is on, the net-salary list is e-mailed to the bank (automatically, or with **Payroll → Send to Bank**) — only for employees the bank has not been told about yet. A leaver can be paid earlier with the bank button in their own payroll row; the monthly run then skips them.
 
 ### 🔒 Login security
 
@@ -1029,6 +1033,20 @@ Normal. Flask, pandas, reportlab and others depend on further packages, and pip 
 
 The UI files in `static\vendor\` are not stored in GitHub. Run `python scripts\download_vendor_assets.py` (it needs internet). `setup.bat` does this for you.
 
+### 🏦 Bank advice says SENT but the employees still show the yellow bank button
+
+**Cause:** the "already sent to the bank" marker (`payroll.bank_advised_at`) is missing on those payroll rows — typically a month that was e-mailed before per-employee tracking existed, or payroll rows that were deleted and recalculated.
+
+**Fix (one time, from the project folder, venv active):**
+
+```
+python scripts/mark_bank_advised.py 11 2026
+```
+
+It marks every payable employee of that month (active, net salary above 0, account number and IFSC present) as already sent. Employees who were left out stay pending. If the whole month was only a **test**, instead delete that month's `bank_advice` row so the banner resets, and recalculate with **Payroll → Calculate Payroll**.
+
+**Tip:** never delete `payroll` rows with SQL once the bank has been told to pay them; use **Calculate Payroll**, which keeps the marker.
+
 ### 🧩 `cv2` errors: `module 'cv2' has no attribute 'imread'` / "Attendance Not Marked"
 
 **Symptom:** it worked yesterday, but today the **My Attendance** page shows *"Attendance Not Marked — Reason: Error: module 'cv2' has no attribute 'imread'"* and the kiosk (`/`) marks nothing. The log shows `POST /api/auto-scan-attendance 200` repeatedly but nobody is recorded.
@@ -1373,12 +1391,12 @@ Please read this before selling or deploying to a customer. The project is suita
 | `crypto_utils.py` | Encryption for face photos and stored payslip passwords |
 | `pdf_generator.py` · `email_service.py` | PDF payslips, attendance/admin reports, the Login Audit PDF the Holiday List PDF and the Leave Report PDF (payslips AES-256), SMTP delivery |
 | `scheduler_service.py` | APScheduler: monthly payroll (recalculates / emails only employees whose payslip was not yet emailed), 23:59 auto-logout approvals, daily backup, startup reconciliation and catch-up |
-| `bank_advice.py` | Bank Payment Advice: builds the net-salary PDF, e-mails it to the bank, records it in `bank_advice`, and e-mails payslips with the "salary will be credited" note |
+| `bank_advice.py` | Bank Payment Advice: builds the net-salary PDF, e-mails it to the bank, records it in `bank_advice` and marks each paid payroll (`bank_advised_at`), supports one-employee / not-yet-sent-only advices, and e-mails payslips with the "salary will be credited" note |
 | `backup_manager.py` | Backup creation, external copy, pruning and catch-up detection |
 | `services/` | `admin_reports_service`, `approval_service`, `attendance_calculator`, `attendance_stats`, `app_services` |
 | `licensing/` | Customer side: `license_manager.py` (Ed25519, trial, fingerprint), `client_security.py` (license gate + lock screen). Vendor side: `keygen.py`, `vendor_app.py` (Razorpay portal), `plans.py`, `payment_gateway.py`, `customer_*`, `license_email_service.py`, guides and `EULA.txt` |
 | `installer/` | Inno Setup script (`.iss`), `app_icon.ico`, six `wizard_*.bmp` images and icon instructions |
-| `scripts/` | `download_vendor_assets.py`, `download_face_models.py`, `verify_icon.py`, `fix_cdn_links.py`, `update_contact_details.py` |
+| `scripts/` | `download_vendor_assets.py`, `download_face_models.py`, `verify_icon.py`, `fix_cdn_links.py`, `update_contact_details.py`, `mark_bank_advised.py` (one-time repair, see Troubleshooting) |
 | `attendance_app.spec` | PyInstaller build specification |
 | `license.bat` | **Vendor only.** Creates the signing key (`.pem`) and `customers.db` automatically, then a menu: start the vendor portal, issue a license, show the fingerprint, run the app, check / rotate the key |
 | `setup.bat` | One-click setup: installs Python 3.10.11 if missing, sets up the environment, then a menu to run the app or build the `.exe` and installer (installs Inno Setup 6 if missing) |
