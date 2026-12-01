@@ -7,7 +7,7 @@
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261129b">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}?v=20261130c">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}?v=20261201a">
     <script src="{{ url_for('static', filename='js/theme-toggle.js') }}?v=3"></script>
     <style>
         /* Both chart cards: same height on every screen */
@@ -315,8 +315,19 @@
         const lateCount = {{ late }};
 
         // Shared look
-        const chartText = getComputedStyle(document.body).color || '#444';
-        const chartGrid = 'rgba(128, 128, 128, 0.18)';
+        // Colours follow the Dark / Light theme (read from the theme's own --ink variable)
+        let chartText = '#444';
+        let chartGrid = 'rgba(128, 128, 128, 0.18)';
+        function readTheme() {
+            const root = document.documentElement;
+            const ink = getComputedStyle(root).getPropertyValue('--ink').trim();
+            chartText = ink || getComputedStyle(document.body).color || '#444';
+            chartGrid = root.getAttribute('data-theme') === 'light'
+                ? 'rgba(60, 50, 30, 0.12)'
+                : 'rgba(255, 255, 255, 0.10)';
+        }
+        readTheme();
+        const dashCharts = [];
         const isPhoneNow = () => window.innerWidth < 576;
         const COLORS = {
             present: '54, 162, 235',
@@ -405,6 +416,8 @@
                 }
             });
 
+            dashCharts.push(chart);
+
             // Give each department at least ~120px so bars never get squeezed; scroll sideways if needed
             function fitWidth() {
                 const need = deptLabels.length * 120;
@@ -421,7 +434,7 @@
 
         // Attendance Chart (doughnut) - same height as the department card, same colours and legend style
         const attCtx = document.getElementById('attendanceChart').getContext('2d');
-        new Chart(attCtx, {
+        dashCharts.push(new Chart(attCtx, {
             type: 'doughnut',
             data: {
                 labels: ['Present', 'Absent', 'Half Day', 'Late'],
@@ -449,6 +462,24 @@
                     tooltip: { padding: 10, cornerRadius: 8, usePointStyle: true }
                 }
             }
+        }));
+
+        // Re-colour the charts instantly when the user flips Dark <-> Light
+        function applyChartTheme() {
+            readTheme();
+            dashCharts.forEach(function (c) {
+                const o = c.options;
+                o.plugins.legend.labels.color = chartText;
+                if (o.scales && o.scales.x) {
+                    o.scales.x.ticks.color = chartText;
+                    o.scales.y.ticks.color = chartText;
+                    o.scales.y.grid.color = chartGrid;
+                }
+                c.update('none');
+            });
+        }
+        new MutationObserver(applyChartTheme).observe(document.documentElement, {
+            attributes: true, attributeFilter: ['data-theme']
         });
     </script>
 </body>

@@ -293,6 +293,16 @@ html[data-theme="light"] textarea, html[data-theme="light"] select,
 html[data-theme="light"] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]) {
   background-color: #ffffff !important; color: var(--ink) !important; border-color: var(--border-strong) !important; }
 html[data-theme="light"] .form-check-input { background-color: #fff; }
+html[data-theme="light"] .form-check-input:checked { background-color: var(--accent); border-color: var(--accent); }
+/* Checkbox / radio: clearly visible ticked state in BOTH themes (switches keep Bootstrap's own knob) */
+html[data-theme="light"] .form-check-input:not(:checked) { background-color: #fff !important; border: 1.5px solid #8a7f68 !important; }
+.form-check-input:checked, html[data-theme="light"] .form-check-input:checked { background-color: var(--accent) !important; border-color: var(--accent) !important; }
+.form-check:not(.form-switch) > .form-check-input[type="checkbox"]:checked,
+html[data-theme="light"] .form-check:not(.form-switch) > .form-check-input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%23fff' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/%3e%3c/svg%3e") !important; background-repeat: no-repeat !important; background-position: center !important; background-size: 100% 100% !important; }
+.form-check-input[type="radio"]:checked {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%23fff'/%3e%3c/svg%3e") !important; }
+.form-check-input:focus { box-shadow: 0 0 0 3px rgba(185,119,18,.25) !important; }
 html[data-theme="light"] .form-select { --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23b97712' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
 html[data-theme="light"] input[type=date], html[data-theme="light"] input[type=time], html[data-theme="light"] input[type=month] { color-scheme: light; }
 html[data-theme="light"] .btn-primary, html[data-theme="light"] .btn-primary:hover, html[data-theme="light"] .btn-primary:focus { color: #fff !important; }

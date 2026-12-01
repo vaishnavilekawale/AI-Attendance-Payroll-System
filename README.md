@@ -1154,6 +1154,10 @@ The employee-login page only accepts the face of the logged-in employee. Log in 
 
 ### Scheduler and operations
 
+**❓ cron-job.org e-mailed "Cronjob disabled automatically … Response data too big".**
+
+The app's `/cron/<token>` and `/healthz` answers are tiny. The big response is Render's own *"Application loading"* HTML page, which it sends while the free instance is asleep. cron-job.org aborts it (output limit), counts a failure, and disables the job after ~26 failures. Fix: in cron-job.org open the job → **Advanced → Request method = `HEAD`** (no body, still wakes the service), then switch **Enable job** back on. Details and an optional GitHub Actions backup pinger (`.github/workflows/keepalive.yml`) are in `CLOUD_DEPLOY.md`, section 3.
+
 **⏰ Payroll / auto-logout / backups didn't run**
 
 1. Check the logs for `Payroll scheduler started`, `DAILY APPROVAL SCHEDULER REGISTERED - 23:59`, and `AUTOMATED BACKUP SCHEDULER REGISTERED`. If missing, look for `Failed to start scheduler:`.

@@ -59,8 +59,19 @@ Optional face / scheduler variables: `FACE_STRICT_MAX_TOLERANCE` (default `0.45`
 
 ## 3. Keep it awake + daily flush (cron-job.org, free)
 Create two jobs at cron-job.org:
-* every 10 minutes: `GET https://YOUR-APP.onrender.com/cron/<CRON_TOKEN>`
-* daily 02:00: `GET https://YOUR-APP.onrender.com/cron/<CRON_TOKEN>?task=backup`
+* every 10 minutes: `https://YOUR-APP.onrender.com/cron/<CRON_TOKEN>`
+* daily 02:00: `https://YOUR-APP.onrender.com/cron/<CRON_TOKEN>?task=backup`
+
+> ⚠️ **For the every-10-minutes keep-alive jobs (and the vendor `/healthz` one) open the job → _Advanced_ → set _Request method_ to `HEAD`.**
+> While a free Render service is asleep, Render answers with a large HTML "Application loading" page. cron-job.org
+> aborts anything over its output limit with **"Response data too big"**, and after ~26 failures it disables the job
+> (you get a *"Cronjob disabled automatically"* e-mail). A `HEAD` request returns no body, so this can no longer happen,
+> and it still wakes the service. Also tick **Save responses: off** and keep *Notify on failure* on.
+> The daily `?task=backup` job needs the JSON answer, so keep it as `GET` (the app is awake by then thanks to the 10-minute job).
+> If a job was already disabled: cron-job.org → *Cronjobs* → open it → switch **Enable job** back on.
+
+Optional second pinger: `.github/workflows/keepalive.yml` (GitHub Actions) pings every ~10 minutes and discards the body.
+Add the secrets `APP_URL`, `CRON_TOKEN` (and optionally `VENDOR_URL`) in the repo settings.
 
 (Free Render gives 750 instance-hours/month, enough for one always-on service.)
 

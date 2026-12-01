@@ -1,0 +1,47 @@
+# Backup "keep-alive" for the free Render services.
+#
+# Why: Render free web services sleep after 15 minutes without traffic. While a
+# service is asleep Render answers with a big HTML "Application loading" page,
+# which makes cron-job.org fail with "Response data too big" and eventually
+# disable the job. This workflow pings with `curl -o /dev/null` (the body is
+# thrown away, so size never matters) and waits up to 2 minutes for the wake-up.
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions):
+#   APP_URL      e.g. https://ai-attendance-payroll-system-1.onrender.com   (required)
+#   CRON_TOKEN   same value as the CRON_TOKEN environment variable on Render  (required)
+#   VENDOR_URL   e.g. https://aiaps-vendor.onrender.com                      (optional)
+#
+# GitHub may run scheduled workflows a few minutes late, so keep the
+# cron-job.org jobs as well (set to HEAD, see CLOUD_DEPLOY.md section 3).
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the services
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
+          VENDOR_URL: ${{ secrets.VENDOR_URL }}
+        run: |
+          set -u
+          ping() {
+            url="$1"
+            code=$(curl -sS -o /dev/null -m 120 --retry 2 --retry-delay 5 -w '%{http_code}' "$url" || echo "000")
+            echo "ping -> HTTP $code"
+          }
+          if [ -n "${APP_URL:-}" ] && [ -n "${CRON_TOKEN:-}" ]; then
+            ping "${APP_URL%/}/cron/${CRON_TOKEN}"
+          else
+            echo "APP_URL / CRON_TOKEN secrets are not set - skipping the app ping"
+          fi
+          if [ -n "${VENDOR_URL:-}" ]; then
+            ping "${VENDOR_URL%/}/healthz"
+          fi
